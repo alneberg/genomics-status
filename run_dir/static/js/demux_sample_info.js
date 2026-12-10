@@ -7,6 +7,7 @@
  *   label: string,                  // Display label in UI
  *   backendKey: string,             // Key used when sending to backend API
  *   settingsPath: [string],         // Path in settings object (e.g., ['per_sample_fields', 'Sample_ID'])
+ *   fallbackSettingsPath?: [string], // Optional: Path read when settingsPath holds no value (null or missing)
  *   bulkEditable: boolean,          // Whether field can be bulk edited
  *   historyDisplayName: string,     // Display name in edit history
  *   topLevel: boolean,              // Whether field is at top level in settings structure
@@ -414,7 +415,9 @@ const FIELD_CONFIG = {
         key: 'barcode_mismatches_index1',
         label: 'Barcode Mismatches Index 1',
         backendKey: 'barcode_mismatches_index1',
-        settingsPath: ['raw_samplesheet_settings', 'BarcodeMismatchesIndex1'],
+        // Saved per sample; without a per-sample value, the value from the configuration and its rules applies
+        settingsPath: ['per_sample_fields', 'BarcodeMismatchesIndex1'],
+        fallbackSettingsPath: ['samplesheet_settings', 'BarcodeMismatchesIndex1'],
         bulkEditable: true,
         historyDisplayName: 'Barcode Mismatches Index 1',
         topLevel: false,
@@ -439,7 +442,9 @@ const FIELD_CONFIG = {
         key: 'barcode_mismatches_index2',
         label: 'Barcode Mismatches Index 2',
         backendKey: 'barcode_mismatches_index2',
-        settingsPath: ['raw_samplesheet_settings', 'BarcodeMismatchesIndex2'],
+        // Saved per sample; without a per-sample value, the value from the configuration and its rules applies
+        settingsPath: ['per_sample_fields', 'BarcodeMismatchesIndex2'],
+        fallbackSettingsPath: ['samplesheet_settings', 'BarcodeMismatchesIndex2'],
         bulkEditable: true,
         historyDisplayName: 'Barcode Mismatches Index 2',
         topLevel: false,
@@ -2848,7 +2853,7 @@ const vDemuxSampleInfoEditor = {
          * @param {boolean} topLevel - Whether the field is at the top level of sample
          * @returns {*} The field value
          */
-        getFieldValueFromSettings(sample, settings, settingsPath, topLevel = false) {
+        getFieldValueFromSettings(sample, settings, settingsPath, topLevel = false, fallbackSettingsPath = null) {
             if (topLevel) {
                 // Top-level field on sample object (e.g., description, control)
                 return sample[settingsPath[1]];
@@ -2857,6 +2862,9 @@ const vDemuxSampleInfoEditor = {
             let value = settings;
             for (const key of settingsPath) {
                 value = value?.[key];
+            }
+            if ((value === undefined || value === null) && fallbackSettingsPath) {
+                return this.getFieldValueFromSettings(sample, settings, fallbackSettingsPath);
             }
             return value;
         },
@@ -2932,8 +2940,7 @@ const vDemuxSampleInfoEditor = {
             const editedSettings = this.editedData[lane]?.[uuid] || {};
 
             // Helper to navigate settingsPath and get original value
-            const getOriginalValue = (fieldConfig) => {
-                const path = fieldConfig.settingsPath;
+            const getOriginalValue = (fieldConfig, path = fieldConfig.settingsPath) => {
                 let value = latestSettings;
 
                 // Navigate the path
@@ -2943,6 +2950,9 @@ const vDemuxSampleInfoEditor = {
                     } else {
                         value = value?.[key];
                     }
+                }
+                if ((value === undefined || value === null) && fieldConfig.fallbackSettingsPath && path !== fieldConfig.fallbackSettingsPath) {
+                    return getOriginalValue(fieldConfig, fieldConfig.fallbackSettingsPath);
                 }
                 return value;
             };
@@ -3108,7 +3118,8 @@ const vDemuxSampleInfoEditor = {
                         sample,
                         settings,
                         fieldConfig.settingsPath,
-                        fieldConfig.topLevel
+                        fieldConfig.topLevel,
+                        fieldConfig.fallbackSettingsPath
                     );
                     // Normalize value for comparison
                     const normalizedValue = this.normalizeForComparison(
@@ -3686,6 +3697,9 @@ const vDemuxSampleInfoEditor = {
                         }
                     }
                     originalValue = value;
+                    if ((originalValue === undefined || originalValue === null) && fieldConfig.fallbackSettingsPath) {
+                        originalValue = this.getFieldValueFromSettings(originalSample, latestSettings, fieldConfig.fallbackSettingsPath);
+                    }
                 } else {
                     // Fallback for fields without config
                     originalValue = latestSettings[field];
@@ -3963,8 +3977,8 @@ const vDemuxSampleInfoEditor = {
                 override_cycles: currentSettings.override_cycles || latestSettings.per_sample_fields?.OverrideCycles || '',
                 trim_umi: currentSettings.trim_umi !== undefined ? currentSettings.trim_umi : (latestSettings.raw_samplesheet_settings?.TrimUMI !== undefined ? latestSettings.raw_samplesheet_settings.TrimUMI : null),
                 create_fastq_for_index_reads: currentSettings.create_fastq_for_index_reads !== undefined ? currentSettings.create_fastq_for_index_reads : (latestSettings.raw_samplesheet_settings?.CreateFastqForIndexReads !== undefined ? latestSettings.raw_samplesheet_settings.CreateFastqForIndexReads : null),
-                barcode_mismatches_index1: currentSettings.barcode_mismatches_index1 !== undefined ? currentSettings.barcode_mismatches_index1 : (latestSettings.raw_samplesheet_settings?.BarcodeMismatchesIndex1 !== undefined ? latestSettings.raw_samplesheet_settings.BarcodeMismatchesIndex1 : null),
-                barcode_mismatches_index2: currentSettings.barcode_mismatches_index2 !== undefined ? currentSettings.barcode_mismatches_index2 : (latestSettings.raw_samplesheet_settings?.BarcodeMismatchesIndex2 !== undefined ? latestSettings.raw_samplesheet_settings.BarcodeMismatchesIndex2 : null)
+                barcode_mismatches_index1: currentSettings.barcode_mismatches_index1 !== undefined ? currentSettings.barcode_mismatches_index1 : (latestSettings.per_sample_fields?.BarcodeMismatchesIndex1 ?? latestSettings.samplesheet_settings?.BarcodeMismatchesIndex1 ?? null),
+                barcode_mismatches_index2: currentSettings.barcode_mismatches_index2 !== undefined ? currentSettings.barcode_mismatches_index2 : (latestSettings.per_sample_fields?.BarcodeMismatchesIndex2 ?? latestSettings.samplesheet_settings?.BarcodeMismatchesIndex2 ?? null)
             };
             this.editModalLane = lane;
             this.editModalUuid = uuid;
